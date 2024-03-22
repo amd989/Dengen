@@ -2,54 +2,30 @@
 #include <DHT.h>
 #include <DHT_U.h>
 #include <ezButton.h>
+#include <StateMachine.h>
+#include "main.h"
 
 
-// this constant won't change:
-
-const int arduino_power_led = 13;    // the pin that the LED is attached to
-const int psu_ps_on = 10;
-//const int hp_power_switch = A3;
-const int hp_fan_pwm = 3;
-
-const int nuc_rst_switch = 6;
-const int nuc_pwr_switch = 7;
-//const int nuc_hdd_led = 8;
-//const int nuc_pwr_led = 9;
-
+// Buttons
 ezButton nuc_hdd_led(8);
 ezButton nuc_pwr_led(9);
-
 ezButton hp_power_switch(A3);
 
+// State Machine
+StateMachine machine = StateMachine();
+State* state_off = machine.addState(&stateOff);
+State* state_on = machine.addState(&stateOn);
+State* state_down = machine.addState(&stateTurningOff);
 
-// Temp
-#define DHTPIN 11           // Digital pin connected to the DHT sensor 
-#define DHTTYPE    DHT11    // DHT 11
-DHT_Unified dht(DHTPIN, DHTTYPE);
-uint32_t delayMS;
+unsigned long lastDebounceTime = 0;  // the last time the output pin was toggled
+unsigned long lastSensorTime = 0;  // the last time the output pin was toggled
 
-// Fan
-#define PIN_SENSE 2             //where we connected the fan sense pin. Must be an interrupt capable pin (2 or 3 on Arduino Uno)
-#define DEBOUNCE 0              //0 is fine for most fans, crappy fans may require 10 or 20 to filter out noise
-#define FANSTUCK_THRESHOLD 500  //if no interrupts were received for 500ms, consider the fan as stuck and report 0 RPM
-
-// Thresholds
-#define HIGHTEMP 49
-#define LOWTEMP 25
+//Interrupt handler. Stores the timestamps of the last 2 interrupts and handles debouncing
+unsigned long volatile ts1=0,ts2=0;
 
 // Variables will change:
 int powerState = LOW;      // the current state of the output pin
 int failCount = 0;
-
-// the following variables are unsigned longs because the time, measured in
-// milliseconds, will quickly become a bigger number than can be stored in an int.
-unsigned long lastDebounceTime = 0;  // the last time the output pin was toggled
-unsigned long lastSensorTime = 0;  // the last time the output pin was toggled
-unsigned long powerDelay = 50;    // the debounce time; increase if the output flickers
-unsigned long forceShutdown = 4000;    // the debounce time; increase if the output flickers
-
-//Interrupt handler. Stores the timestamps of the last 2 interrupts and handles debouncing
-unsigned long volatile ts1=0,ts2=0;
 
 void tachISR() {
     unsigned long m=millis();
@@ -66,6 +42,25 @@ unsigned long calcRPM(){
     }else return 0;
 }
 
+
+#ifdef MICRO
+void setupTimer(){
+    //Set PWM frequency to about 25khz on pins 9,10 (timer 1 mode 10, no prescale, count to 320)
+    TCCR1A = (1 << COM1A1) | (1 << COM1B1) | (1 << WGM11);
+    TCCR1B = (1 << CS10) | (1 << WGM13);
+    ICR1 = 320;
+    OCR1A = 0;
+    OCR1B = 0;
+}
+
+//equivalent of analogWrite on pin 10
+void setPWM(float f){
+    f=f<0?0:f>1?1:f;
+    OCR1B = (uint16_t)(320*f);
+}
+#endif
+
+#ifdef MINI
 //configure Timer 2 (pin 3) to output 25kHz PWM. Pin 11 will be unavailable for output in this mode
 void setupTimer(){
     //Set PWM frequency to about 25khz on pin 3 (timer 2 mode 7, prescale 8, count to 79)
@@ -77,38 +72,42 @@ void setupTimer(){
     OCR2B = 0;
 }
 
-//equivalent of analogWrite on pin 3
+// equivalent of analogWrite on pin 3
 void setPWM(float f){
     f=f<0?0:f>1?1:f;
     OCR2B = (uint8_t)(79*f);
 }
 
+#endif
+
+
+
 void setup() {
   // initialize pins
   pinMode(psu_ps_on, INPUT_PULLUP);
-  pinMode(arduino_power_led, OUTPUT);  
   pinMode(PIN_SENSE, INPUT_PULLUP); // set the sense pin as input with pullup resistor  
+  pinMode(arduino_power_led, OUTPUT);  
+  pinMode(HP_FAN_PWM, OUTPUT);
 
   hp_power_switch.setDebounceTime(powerDelay);
-  nuc_hdd_led.setDebounceTime(powerDelay);
-  nuc_pwr_led.setDebounceTime(powerDelay);
-
+  
   // initialize serial communication:
   Serial.begin(9600);
 
-  // Fan
-  pinMode(hp_fan_pwm, OUTPUT);
+  // Fan 
   setupTimer();  
   setPWM(0.2f); // set duty to 20% on pin 3
-  attachInterrupt(digitalPinToInterrupt(PIN_SENSE),tachISR,FALLING); //set tachISR to be triggered when the signal on the sense pin goes low
+  attachInterrupt(digitalPinToInterrupt(PIN_SENSE),tachISR,FALLING); // set tachISR to be triggered when the signal on the sense pin goes low
 
   // NUC
-  /*
-  pinMode(nuc_pwr_led, INPUT_PULLUP);
-  pinMode(nuc_hdd_led, INPUT_PULLUP);
-  pinMode(nuc_pwr_switch, OUTPUT);
-  pinMode(nuc_rst_switch, OUTPUT);
-  */
+  nuc_hdd_led.setDebounceTime(1);
+  nuc_pwr_led.setDebounceTime(powerDelay);
+
+  // States
+  state_off->addTransition(&transitionOffOn,state_on);
+  state_on->addTransition(&transitionOffing,state_down);
+  state_on->addTransition(&transitionOffOff,state_off);
+  state_down->addTransition(&transitionOffOff,state_off);
 
   // Temp
   dht.begin();
@@ -117,21 +116,14 @@ void setup() {
   delayMS = sensor.min_delay / 1000;
 }
 
-void loop() {
-
+void loop() {  
   nuc_hdd_led.loop();
   nuc_pwr_led.loop();
   hp_power_switch.loop();
-
+  machine.run();
 
   if(hp_power_switch.isPressed()){    
-    powerState = !powerState; // HIGH off / LOW on
     Serial.println(F("Power Button Pressed!")); 
-    
-    Serial.println(F("NUC Power Button Pressed!"));     
-    digitalWrite(nuc_pwr_switch, 1); 
-    delay(150);                         // ON for 150ms
-    digitalWrite(nuc_pwr_switch, 0);    
   }
 
   if(nuc_pwr_led.isPressed()){
@@ -149,6 +141,36 @@ void loop() {
   if(nuc_hdd_led.isReleased()){
     Serial.println(F("NUC HDD LED Off!"));  
   }
+}
+
+// OFF State
+void stateOff(){
+  ////Serial.println("State Off");
+  if(machine.executeOnce){    
+    digitalWrite(arduino_power_led, LOW);  // HIGH on
+    Serial.println("Turn Off Power Supply");
+    setPWM(0.0f); // Turn Off Fan
+    pinMode(psu_ps_on, OUTPUT); 
+    digitalWrite(psu_ps_on, HIGH); // LOW on
+  }
+}
+
+bool transitionOffOn(){
+  return hp_power_switch.isReleased();
+}
+
+// ON State
+void stateOn(){
+  ////Serial.println("State On");
+  if(machine.executeOnce){    
+    digitalWrite(arduino_power_led, HIGH);  // HIGH on
+    Serial.println("Turn On Power Supply");
+    pinMode(psu_ps_on, OUTPUT); 
+    digitalWrite(psu_ps_on, LOW); // LOW on
+    delay(50);
+    Serial.println("Turn On NUC");
+    pressNucPwrButton();
+  }
 
   // Temp Sensor
   if ((millis() - lastSensorTime) > delayMS) {    
@@ -161,7 +183,7 @@ void loop() {
       failCount++;
       if(failCount > 30){
         setPWM(0.99f); 
-        Serial.println(F("Duty: 100%"));        
+        Serial.println(F("Duty: 100% (Error Override)"));        
       }
     }
     else {
@@ -182,11 +204,33 @@ void loop() {
       Serial.println(calcRPM());
     }
   }
+}
 
-  // set the power:
-  digitalWrite(arduino_power_led, powerState);  // HIGH on
-  pinMode(psu_ps_on, OUTPUT); 
-  int power = !powerState; 
-  digitalWrite(psu_ps_on, power); // LOW on
-  
+bool transitionOffing(){
+  return hp_power_switch.isPressed();
+}
+
+
+// Offing State 
+void stateTurningOff(){
+  ////Serial.println("State Turning Off");
+  if(machine.executeOnce){        
+    Serial.println("Jet Mode Engaged");
+    setPWM(0.99f);  // Turn Fans 99%
+    Serial.println("Turn Off NUC");
+    pressNucPwrButton();
+  }
+}
+
+bool transitionOffOff(){
+  // The Pwr LED turned off
+  return nuc_pwr_led.isReleased(); 
+}
+
+// Misc
+
+void pressNucPwrButton(){
+    digitalWrite(nuc_pwr_switch, 1); 
+    delay(150);                         // ON for 150ms
+    digitalWrite(nuc_pwr_switch, 0); 
 }
