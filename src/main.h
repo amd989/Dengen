@@ -24,6 +24,8 @@ const int psu_ps_on = 10;
 
 const int nuc_rst_switch = 6;
 const int nuc_pwr_switch = 7;
+//const int nuc_hdd_led = 8;
+//const int nuc_pwr_led = 9;
 
 const int powerDelay = 50;    // the debounce time; increase if the output flickers
 

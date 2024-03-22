@@ -7,8 +7,8 @@
 
 
 // Buttons
-ezButton nuc_hdd_led(8);
-ezButton nuc_pwr_led(9);
+ezButton nuc_hdd_led(8, INPUT);
+ezButton nuc_pwr_led(9, INPUT);
 ezButton hp_power_switch(A3);
 
 // State Machine
@@ -100,7 +100,7 @@ void setup() {
   attachInterrupt(digitalPinToInterrupt(PIN_SENSE),tachISR,FALLING); // set tachISR to be triggered when the signal on the sense pin goes low
 
   // NUC
-  nuc_hdd_led.setDebounceTime(1);
+  // nuc_hdd_led.setDebounceTime(1);
   nuc_pwr_led.setDebounceTime(powerDelay);
 
   // States
@@ -127,19 +127,19 @@ void loop() {
   }
 
   if(nuc_pwr_led.isPressed()){
-    Serial.println(F("NUC Power LED On!"));  
-  }
-
-  if(nuc_pwr_led.isReleased()){
     Serial.println(F("NUC Power LED Off!"));  
   }
 
+  if(nuc_pwr_led.isReleased()){
+    Serial.println(F("NUC Power LED On!"));  
+  }
+
   if(nuc_hdd_led.isPressed()){
-    Serial.println(F("NUC HDD LED On!"));  
+    ///Serial.println(F("NUC HDD LED Off!"));  
   }
 
   if(nuc_hdd_led.isReleased()){
-    Serial.println(F("NUC HDD LED Off!"));  
+    ///Serial.println(F("NUC HDD LED On!"));  
   }
 }
 
@@ -224,7 +224,7 @@ void stateTurningOff(){
 
 bool transitionOffOff(){
   // The Pwr LED turned off
-  return nuc_pwr_led.isReleased(); 
+  return nuc_pwr_led.isPressed(); 
 }
 
 // Misc
