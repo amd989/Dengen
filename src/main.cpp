@@ -85,9 +85,11 @@ void setPWM(float f){
 void setup() {
   // initialize pins
   pinMode(psu_ps_on, INPUT_PULLUP);
-  pinMode(PIN_SENSE, INPUT_PULLUP); // set the sense pin as input with pullup resistor  
-  pinMode(arduino_power_led, OUTPUT);  
+  pinMode(HP_FAN_TACH, INPUT_PULLUP); // set the sense pin as input with pullup resistor  
   pinMode(HP_FAN_PWM, OUTPUT);
+  pinMode(arduino_power_led, OUTPUT);  
+  pinMode(nuc_power_switch, OUTPUT);
+  pinMode(nuc_reset_switch, OUTPUT);
 
   hp_power_switch.setDebounceTime(powerDelay);
   
@@ -97,17 +99,17 @@ void setup() {
   // Fan 
   setupTimer();  
   setPWM(0.2f); // set duty to 20% on pin 3
-  attachInterrupt(digitalPinToInterrupt(PIN_SENSE),tachISR,FALLING); // set tachISR to be triggered when the signal on the sense pin goes low
+  attachInterrupt(digitalPinToInterrupt(HP_FAN_TACH),tachISR,FALLING); // set tachISR to be triggered when the signal on the sense pin goes low
 
   // NUC
   // nuc_hdd_led.setDebounceTime(1);
-  nuc_pwr_led.setDebounceTime(powerDelay);
+  nuc_pwr_led.setDebounceTime(2000);
 
   // States
-  state_off->addTransition(&transitionOffOn,state_on);
-  state_on->addTransition(&transitionOffing,state_down);
-  state_on->addTransition(&transitionOffOff,state_off);
-  state_down->addTransition(&transitionOffOff,state_off);
+  state_off->addTransition(&hpPwrSwitchReleased,state_on);
+  state_on->addTransition(&hpPwrSwitchReleased,state_down);
+  state_on->addTransition(&nucPwrLedOff,state_off);
+  state_down->addTransition(&nucPwrLedOff,state_off);
 
   // Temp
   dht.begin();
@@ -155,7 +157,7 @@ void stateOff(){
   }
 }
 
-bool transitionOffOn(){
+bool hpPwrSwitchReleased(){
   return hp_power_switch.isReleased();
 }
 
@@ -206,11 +208,6 @@ void stateOn(){
   }
 }
 
-bool transitionOffing(){
-  return hp_power_switch.isPressed();
-}
-
-
 // Offing State 
 void stateTurningOff(){
   ////Serial.println("State Turning Off");
@@ -222,7 +219,7 @@ void stateTurningOff(){
   }
 }
 
-bool transitionOffOff(){
+bool nucPwrLedOff(){
   // The Pwr LED turned off
   return nuc_pwr_led.isPressed(); 
 }
@@ -230,7 +227,7 @@ bool transitionOffOff(){
 // Misc
 
 void pressNucPwrButton(){
-    digitalWrite(nuc_pwr_switch, 1); 
-    delay(150);                         // ON for 150ms
-    digitalWrite(nuc_pwr_switch, 0); 
+    digitalWrite(nuc_power_switch, 1); 
+    delay(200);                         // ON for 200ms
+    digitalWrite(nuc_power_switch, 0); 
 }

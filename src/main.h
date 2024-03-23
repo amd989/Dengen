@@ -22,23 +22,21 @@
 const int arduino_power_led = 13;    // the pin that the LED is attached to
 const int psu_ps_on = 10;
 
-const int nuc_rst_switch = 6;
-const int nuc_pwr_switch = 7;
-//const int nuc_hdd_led = 8;
-//const int nuc_pwr_led = 9;
+const int nuc_reset_switch = 6;
+const int nuc_power_switch = 7;
 
-const int powerDelay = 50;    // the debounce time; increase if the output flickers
+const int powerDelay = 50;      // the debounce time; increase if the output flickers
 
 // Temp
-#define DHTPIN  11           // Digital pin connected to the DHT sensor 
-#define DHTTYPE    DHT11    // DHT 11
+#define DHTPIN      11          // Digital pin connected to the DHT sensor 
+#define DHTTYPE     DHT11       // DHT 11
 DHT_Unified dht(DHTPIN, DHTTYPE);
 uint32_t delayMS;
 #define HIGHTEMP 49
 #define LOWTEMP 25
 
 // Fan
-#define PIN_SENSE 2             //where we connected the fan sense pin. Must be an interrupt capable pin (2 or 3 on Arduino Uno)
+#define HP_FAN_TACH 2           //where we connected the fan sense pin. Must be an interrupt capable pin (2 or 3 on Arduino Uno)
 #define DEBOUNCE 0              //0 is fine for most fans, crappy fans may require 10 or 20 to filter out noise
 #define FANSTUCK_THRESHOLD 500  //if no interrupts were received for 500ms, consider the fan as stuck and report 0 RPM
 
@@ -46,9 +44,8 @@ uint32_t delayMS;
 void pressNucPwrButton();
 
 // State Functions
-bool transitionOffOn();
-bool transitionOffing();
-bool transitionOffOff();
+bool hpPwrSwitchReleased();
+bool nucPwrLedOff();
 
 void stateOff();
 void stateOn();
