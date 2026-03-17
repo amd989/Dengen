@@ -26,6 +26,7 @@ const int nuc_reset_switch = 6;
 const int nuc_power_switch = 7;
 
 const int powerDelay = 50;      // the debounce time; increase if the output flickers
+#define LONG_PRESS_MS 4000      // hold power button this long (ms) to force immediate power off
 
 // Temp
 #define DHTPIN      11          // Digital pin connected to the DHT sensor 
@@ -42,6 +43,7 @@ uint32_t delayMS;
 
 // Functions
 void pressNucPwrButton();
+void forcePowerOff();
 
 // State Functions
 bool hpPwrSwitchReleased();

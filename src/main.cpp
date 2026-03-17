@@ -26,6 +26,8 @@ unsigned long volatile ts1=0,ts2=0;
 // Variables will change:
 int powerState = LOW;      // the current state of the output pin
 int failCount = 0;
+unsigned long pressStartTime = 0;  // when the power button was first held down
+bool longPressHandled = false;     // prevent re-triggering while still held
 
 void tachISR() {
     unsigned long m=millis();
@@ -124,8 +126,28 @@ void loop() {
   hp_power_switch.loop();
   machine.run();
 
-  if(hp_power_switch.isPressed()){    
-    Serial.println(F("Power Button Pressed!")); 
+  if(hp_power_switch.isPressed()){
+    Serial.println(F("Power Button Pressed!"));
+    pressStartTime = millis();
+    longPressHandled = false;
+  }
+
+  // Long press detection: check while button is held
+  if(hp_power_switch.getState() == LOW && pressStartTime > 0 && !longPressHandled){
+    if((millis() - pressStartTime) >= LONG_PRESS_MS){
+      Serial.println(F("LONG PRESS - Force Power Off!"));
+      longPressHandled = true;
+      forcePowerOff();
+    }
+  }
+
+  // Clear press tracking on release; skip normal transition if long press already handled
+  if(hp_power_switch.isReleased()){
+    if(longPressHandled){
+      Serial.println(F("Long press release - ignoring"));
+    }
+    pressStartTime = 0;
+    longPressHandled = false;
   }
 
   if(nuc_pwr_led.isPressed()){
@@ -158,7 +180,7 @@ void stateOff(){
 }
 
 bool hpPwrSwitchReleased(){
-  return hp_power_switch.isReleased();
+  return hp_power_switch.isReleased() && !longPressHandled;
 }
 
 // ON State
@@ -227,7 +249,12 @@ bool nucPwrLedOff(){
 // Misc
 
 void pressNucPwrButton(){
-    digitalWrite(nuc_power_switch, 1); 
+    digitalWrite(nuc_power_switch, 1);
     delay(200);                         // ON for 200ms
-    digitalWrite(nuc_power_switch, 0); 
+    digitalWrite(nuc_power_switch, 0);
+}
+
+void forcePowerOff(){
+    Serial.println(F("Force: Killing PSU immediately"));
+    machine.transitionTo(state_off);
 }
